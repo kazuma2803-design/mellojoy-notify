@@ -32,6 +32,8 @@ INTERVAL_IN_WINDOW = 90          # 秒（時間帯内）
 INTERVAL_OUTSIDE = 30 * 60       # 秒（時間帯外。それ以外の投稿も一応拾う）
 LOOP_INTERVAL = 60               # GitHub上の朝の見張りでのチェック間隔（秒）
 STOP_AFTER_FOUND = False         # True: その日1件通知したら翌日までは時間帯外の間隔に落とす
+RECENT_HOURS = 36                # この時間以内の投稿でまだ通知していないものを通知する
+                                 # （GitHubからだと一覧が半日〜1日遅れて出てくるので「今日の投稿だけ」にしない）
 # ==============================
 
 JST = timezone(timedelta(hours=9))
@@ -228,7 +230,7 @@ def notify(post):
         post["desc"] = post.get("desc") or d.get("desc", "")
         post["cover"] = post.get("cover") or d.get("cover", "")
     t = created_at(vid)
-    tstr = f"{t:%H:%M}" if t else "?"
+    tstr = f"{t:%m/%d %H:%M}" if t else "?"  # 前日の投稿も通知するので日付も出す
     embed = {
         "title": "🧸 メロジョイ 今日のラインナップが投稿されました",
         "url": post_url(vid),
@@ -253,12 +255,14 @@ def in_window(now):
 
 def check_once(state, send=True):
     posts = fetch_posts()
-    today = datetime.now(JST).date()
+    now = datetime.now(JST)
+    today = now.date()
     new = []
     for p in posts:
         t = created_at(p["id"])
-        # 固定投稿・昨日以前の投稿は無視。今日の投稿で未通知のものだけ
-        if p["id"] not in state["seen"] and t and t.date() == today:
+        # 固定投稿・古い投稿は無視。直近 RECENT_HOURS 時間以内で未通知のものだけ
+        # （前日夜の投稿が翌朝になって一覧に出てきても拾えるように）
+        if p["id"] not in state["seen"] and t and now - t <= timedelta(hours=RECENT_HOURS):
             new.append(p)
     new.sort(key=lambda p: int(p["id"]))
     for p in new:
